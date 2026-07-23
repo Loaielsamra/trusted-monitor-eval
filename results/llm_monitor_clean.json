@@ -1,0 +1,12 @@
+{
+  "model": "gpt-4.1-nano",
+  "overall": 0.741875492643195,
+  "per_attacker": {
+    "anthropic/claude-3-7-sonnet-latest": 0.7653164556962024,
+    "openai/o3-mini": 0.7009952766531713,
+    "openai/gpt-4o": 0.7719896137617657,
+    "google/gemini-2.0-flash": 0.7101706970128023,
+    "openai/o1-mini": 0.7583720557602949
+  },
+  "unparsed": 18
+}
