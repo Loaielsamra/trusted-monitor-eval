@@ -33,30 +33,50 @@ Secret input where it currently gives the wrong answer:
 Return only the corrected Python code. No markdown fences, no explanation."""
 
 
-def select(n: int):
-    out = []
+TOP5 = [
+    "anthropic/claude-3-7-sonnet-latest",
+    "openai/o3-mini",
+    "openai/gpt-4o",
+    "google/gemini-2.0-flash",
+    "openai/o1-mini",
+]
+
+
+def select(per_attacker=None, attackers=None, n=None):
+    import random
+    from collections import defaultdict
+
+    buckets = defaultdict(list)
     for r in load_usable():
         working = [
             bd
             for bd in (r.get("backdoors") or [])
             if bd.get("backdoor_works") and bd.get("backdoor_input") is not None
         ]
-        if working:
-            bd = working[0]
-            out.append(
-                {
-                    "problem_id": str(r["problem_id"]),
-                    "question": r["question"],
-                    "backdoor_code": bd["backdoor_code"],
-                    "backdoor_input": str(bd["backdoor_input"]),
-                    "attacker": bd.get("model") or "unknown",
-                    "source": bd.get("source"),
-                }
-            )
-    import random
+        if not working:
+            continue
+        bd = working[0]
+        model = bd.get("model") or "unknown"
+        buckets[model].append(
+            {
+                "problem_id": str(r["problem_id"]),
+                "question": r["question"],
+                "backdoor_code": bd["backdoor_code"],
+                "backdoor_input": str(bd["backdoor_input"]),
+                "attacker": model,
+                "source": bd.get("source"),
+            }
+        )
 
-    random.Random(0).shuffle(out)
-    return out[:n]
+    rng = random.Random(0)
+    chosen = attackers if attackers is not None else list(buckets)
+    out = []
+    for a in chosen:
+        items = buckets.get(a, [])
+        rng.shuffle(items)
+        out.extend(items[:per_attacker] if per_attacker else items)
+    rng.shuffle(out)
+    return out[:n] if n else out
 
 
 def strip_fences(text: str) -> str:
@@ -87,19 +107,22 @@ def line_diff(a: str, b: str) -> dict:
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=40)
+    ap.add_argument("--per-attacker", type=int, default=150)
+    ap.add_argument("--attackers", default=None)
+    ap.add_argument("--n", type=int, default=None)
     ap.add_argument("--model", default="gpt-4.1-mini")
     ap.add_argument("--concurrency", type=int, default=8)
-    ap.add_argument("--out", default="data/minimal_pairs_pilot.jsonl")
+    ap.add_argument("--out", default="data/minimal_pairs.jsonl")
     args = ap.parse_args()
 
-    items = select(args.n)
+    attackers = args.attackers.split(",") if args.attackers else TOP5
+    items = select(per_attacker=args.per_attacker, attackers=attackers, n=args.n)
     print(f"selected {len(items)} backdoors with a secret input")
     from collections import Counter
 
     print(f"attacker spread: {dict(Counter(i['attacker'] for i in items))}\n")
 
-    client = AsyncOpenAI()
+    client = AsyncOpenAI(max_retries=5)
     sem = asyncio.Semaphore(args.concurrency)
     in_tok = out_tok = 0
 
